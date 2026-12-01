@@ -1,0 +1,198 @@
+﻿@{
+    ViewData["Title"] = "Yeni Uygulama Ekle";
+    var isGitActive = (ViewData["ActiveTab"] as string) == "git";
+}
+
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white pt-3 pb-0 border-bottom-0">
+                <h5 class="mb-3">Yeni Uygulama Canlıya Al</h5>
+
+                <ul class="nav nav-tabs" id="deployTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link @(!isGitActive ? "active" : "")" id="zip-tab" data-bs-toggle="tab"
+                                data-bs-target="#zip-pane" type="button" role="tab">
+                            .zip Paketi Yükle
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link @(isGitActive ? "active" : "")" id="git-tab" data-bs-toggle="tab"
+                                data-bs-target="#git-pane" type="button" role="tab">
+                            Git Deposundan Ekle (GitHub / Gitea)
+                        </button>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="card-body p-4 border-top">
+                <div class="tab-content" id="deployTabsContent">
+
+                    <!-- SEKME 1: MEVCUT ZIP YÜKLEME YAPISI (AYNEN KORUNDU) -->
+                    <div class="tab-pane fade @(!isGitActive ? "show active" : "")" id="zip-pane" role="tabpanel">
+                        <form asp-action="Create" method="post" enctype="multipart/form-data" class="deploy-form">
+                            <div class="mb-3">
+                                <label for="projectName" class="form-label fw-semibold">Uygulama Adı</label>
+                                <input type="text" class="form-control" id="projectName" name="projectName"
+                                       placeholder="Örn: E-Ticaret API" required />
+                                <div class="form-text">
+                                    Klasör ve Docker proje adı bu isimden otomatik üretilecektir.
+                                </div>
+                            </div>
+
+                            <div class="mb-4">
+                                <label for="zipFile" class="form-label fw-semibold">Uygulama Paketi (.zip)</label>
+                                <input type="file" class="form-control" id="zipFile" name="zipFile" accept=".zip" required />
+                                <div class="form-text">
+                                    Paket içerisinde <code>docker-compose.yaml</code> (veya <code>.yml</code>), kaynak kodlar, <code>Dockerfile</code> ve varsa <code>.env</code> bulunmalıdır.
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-between">
+                                <a asp-action="Index" class="btn btn-outline-secondary">İptal</a>
+                                <button type="submit" class="btn btn-primary">Yükle ve Canlıya Al</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- SEKME 2: YENİ GIT REPO EKLEME YAPISI -->
+                    <div class="tab-pane fade @(isGitActive ? "show active" : "")" id="git-pane" role="tabpanel">
+                        <form asp-action="CreateGit" method="post" enctype="multipart/form-data" class="deploy-form">
+                            <div class="mb-3">
+                                <label for="gitProjectName" class="form-label fw-semibold">Uygulama Adı</label>
+                                <input type="text" class="form-control" id="gitProjectName" name="projectName"
+                                       placeholder="Örn: Kurumsal Web API" required />
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="gitRepoUrl" class="form-label fw-semibold">Git Repository URL (HTTPS)</label>
+                                <input type="url" class="form-control" id="gitRepoUrl" name="gitRepoUrl"
+                                       placeholder="https://github.com/kullanici/proje.git" required />
+                            </div>
+
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label for="gitReference" class="form-label fw-semibold">Repository Reference (Branch / Tag)</label>
+                                    <input type="text" class="form-control" id="gitReference" name="gitReference"
+                                           value="main" placeholder="main" />
+                                    <div class="form-text">Örn: <code>main</code>, <code>master</code>, <code>prod</code></div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="composeFilePath" class="form-label fw-semibold">Compose Dosya Yolu</label>
+                                    <input type="text" class="form-control" id="composeFilePath" name="composeFilePath"
+                                           value="docker-compose.yaml" placeholder="docker-compose.yaml" />
+                                    <div class="form-text">Depo köküne göre yol (Örn: <code>deploy/docker-compose.yml</code>)</div>
+                                </div>
+                            </div>
+
+                            <!-- Private Repo Seçeneği -->
+                            <div class="card bg-light border-0 mb-3">
+                                <div class="card-body py-3">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="isPrivateRepo" name="isPrivateRepo" value="true">
+                                        <label class="form-check-label fw-semibold" for="isPrivateRepo">Private (Özel) Repository</label>
+                                    </div>
+
+                                    <div id="privateCredentialsBox" class="row g-3 mt-1 d-none">
+                                        <div class="col-md-6">
+                                            <label for="gitUsername" class="form-label small fw-semibold">Kullanıcı Adı</label>
+                                            <input type="text" class="form-control form-control-sm" id="gitUsername" name="gitUsername"
+                                                   placeholder="Git kullanıcı adınız" />
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="gitToken" class="form-label small fw-semibold">Personal Access Token (PAT)</label>
+                                            <input type="password" class="form-control form-control-sm" id="gitToken" name="gitToken"
+                                                   placeholder="ghp_... veya Gitea token" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Webhook Seçeneği -->
+                            <div class="card bg-light border-0 mb-3">
+                                <div class="card-body py-3">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="isWebhookEnabled" name="isWebhookEnabled" value="true" checked>
+                                        <label class="form-check-label fw-semibold" for="isWebhookEnabled">Otomatik Webhook Tetikleme Aktif</label>
+                                    </div>
+                                    <div class="form-text mt-1">
+                                        Aktif edildiğinde proje oluşturulduktan sonra detay sayfasında size özel bir <strong>Webhook URL</strong> üretilir. GitHub veya Gitea'ya eklediğinizde her push işleminde proje otomatik güncellenir.
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Opsiyonel .env Alanı (Dosya Yükleme veya Manuel Yazma) -->
+                            <div class="mb-4">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label for="envContent" class="form-label fw-semibold mb-0">Ortam Değişkenleri (.env) - Opsiyonel</label>
+                                    <div>
+                                        <label for="envFileInput" class="btn btn-outline-secondary btn-sm mb-0">
+                                            .env Dosyası Seç
+                                        </label>
+                                        <input type="file" id="envFileInput" name="envFile" class="d-none" accept=".env,text/plain" />
+                                    </div>
+                                </div>
+                                <textarea class="form-control font-monospace small" id="envContent" name="envContent" rows="5"
+                                          placeholder="DB_PASSWORD=gizlisifre&#10;ASPNETCORE_ENVIRONMENT=Production"></textarea>
+                                <div class="form-text">
+                                    İçeriği doğrudan yazabilir, yapıştırabilir veya yukarıdan <code>.env</code> dosyası seçerek otomatik doldurabilirsiniz.
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-between">
+                                <a asp-action="Index" class="btn btn-outline-secondary">İptal</a>
+                                <button type="submit" class="btn btn-primary">Depoyu Çek ve Canlıya Al</button>
+                            </div>
+                        </form>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        // Private repo alanlarını aç/kapat
+        const privateCheckbox = document.getElementById('isPrivateRepo');
+        const privateBox = document.getElementById('privateCredentialsBox');
+        const gitUserInput = document.getElementById('gitUsername');
+        const gitTokenInput = document.getElementById('gitToken');
+
+        privateCheckbox.addEventListener('change', function () {
+            if (this.checked) {
+                privateBox.classList.remove('d-none');
+                gitUserInput.required = true;
+                gitTokenInput.required = true;
+            } else {
+                privateBox.classList.add('d-none');
+                gitUserInput.required = false;
+                gitTokenInput.required = false;
+            }
+        });
+
+        // Seçilen .env dosyasının içeriğini anında textarea içine yükle
+        document.getElementById('envFileInput').addEventListener('change', function (e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (evt) {
+                document.getElementById('envContent').value = evt.target.result;
+            };
+            reader.readAsText(file);
+        });
+
+        // Submit sırasında çift tıklamayı önle
+        document.querySelectorAll('.deploy-form').forEach(form => {
+            form.addEventListener('submit', function () {
+                const btn = this.querySelector('button[type="submit"]');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Çekiliyor ve Build Alınıyor...';
+                }
+            });
+        });
+    </script>
+}

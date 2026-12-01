@@ -1,0 +1,380 @@
+﻿@model DockerAppDeployer.Models.ProjectDetailsViewModel
+@{
+    ViewData["Title"] = Model.Project.Name;
+    var webhookUrl = ViewBag.WebhookUrl as string;
+    var currentEnvContent = ViewBag.CurrentEnvContent as string ?? "";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+    <div>
+        <a asp-action="Index" class="text-decoration-none small text-muted">&larr; Listeye Dön</a>
+        <div class="d-flex align-items-center gap-2 mt-1">
+            <h3 class="mb-0">@Model.Project.Name</h3>
+            @if (Model.Project.IsGitProject)
+            {
+                <span class="badge bg-info text-dark">Git</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary">Zip</span>
+            }
+        </div>
+        <small class="text-muted">
+            Proje: <code>deployer_@Model.Project.ProjectSlug</code> |
+            Dizin: <code>@Model.Project.DirectoryPath</code>
+        </small>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2">
+        <form asp-action="Start" asp-route-id="@Model.Project.Id" method="post" class="m-0 action-form">
+            <button type="submit" class="btn btn-success btn-sm">Başlat</button>
+        </form>
+
+        <form asp-action="Stop" asp-route-id="@Model.Project.Id" method="post" class="m-0 action-form">
+            <button type="submit" class="btn btn-warning btn-sm">Durdur</button>
+        </form>
+
+        @if (Model.Project.IsGitProject)
+        {
+            <form asp-action="SyncGit" asp-route-id="@Model.Project.Id" method="post" class="m-0 action-form">
+                <button type="submit" class="btn btn-primary btn-sm">Git Pull &amp; Deploy</button>
+            </form>
+        }
+        else
+        {
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#updateModal">
+                Güncelle (.zip)
+            </button>
+        }
+
+        <form asp-action="Delete" asp-route-id="@Model.Project.Id" method="post" class="m-0"
+              onsubmit="return confirm('Bu uygulamayı, container\'ları ve tüm dosyalarını kalıcı olarak silmek istediğinize emin misiniz?');">
+            <button type="submit" class="btn btn-danger btn-sm">Sil</button>
+        </form>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.Project.LastErrorMessage))
+{
+    <div class="alert alert-danger shadow-sm">
+        <strong>Son İşlem Hatası:</strong>
+        <pre class="mb-0 mt-2 small" style="white-space: pre-wrap;">@Model.Project.LastErrorMessage</pre>
+    </div>
+}
+
+<!-- Webhook URL Bilgi Kartı (Sadece Git + Webhook Aktifse Gösterilir) -->
+@if (Model.Project.IsGitProject && Model.Project.IsWebhookEnabled && !string.IsNullOrEmpty(webhookUrl))
+{
+    <div class="card border-primary border-opacity-25 shadow-sm mb-4">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <span class="fw-semibold text-primary">Otomatik Deployment Webhook URL (GitHub / Gitea)</span>
+                <span class="badge bg-primary">Hedef Branch: @(Model.Project.GitReference ?? "main")</span>
+            </div>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control font-monospace bg-light" id="webhookUrlInput" value="@webhookUrl" readonly />
+                <button class="btn btn-outline-primary" type="button" id="copyWebhookBtn">Kopyala</button>
+            </div>
+            <div class="form-text mt-1">
+                GitHub veya Gitea depo ayarlarından <strong>Webhooks</strong> bölümüne gidip bu adresi <code>application/json</code> (veya varsayılan) formatında <strong>Push event</strong> için ekleyin.
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Bağlı Container Listesi -->
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span>Bağlı Container Listesi</span>
+        <span class="badge bg-dark">@Model.Containers.Count Servis</span>
+    </div>
+    <div class="table-responsive">
+        @if (!Model.Containers.Any())
+        {
+            <div class="p-4 text-muted small">
+                Aktif veya durdurulmuş container bulunamadı. Uygulama başlatılmamış veya build aşamasında hata almış olabilir.
+            </div>
+        }
+        else
+        {
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Servis</th>
+                        <th>Container Adı</th>
+                        <th>Durum</th>
+                        <th>Portlar</th>
+                        <th class="text-end">Log</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in Model.Containers)
+                    {
+                        var isRunning = c.State.Equals("running", StringComparison.OrdinalIgnoreCase);
+                        <tr>
+                            <td class="fw-semibold">@c.Service</td>
+                            <td><code>@c.Name</code></td>
+                            <td>
+                                <span class="badge @(isRunning ? "bg-success" : "bg-danger")">
+                                    @c.Status
+                                </span>
+                            </td>
+                            <td class="small"><code>@(string.IsNullOrWhiteSpace(c.Ports) ? "-" : c.Ports)</code></td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-sm btn-outline-secondary select-service-log"
+                                        data-service="@c.Service">
+                                    Logları Gör
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+<!-- Git & Webhook Ayarları Güncelleme Bölümü (Sadece Git Projeleri İçin) -->
+@if (Model.Project.IsGitProject)
+{
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+            <span>Git, Webhook ve .env Ayarları</span>
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#gitSettingsCollapse">
+                Ayarları Göster / Gizle
+            </button>
+        </div>
+        <div class="collapse" id="gitSettingsCollapse">
+            <div class="card-body p-4">
+                <form asp-action="UpdateGitSettings" asp-route-id="@Model.Project.Id" method="post" enctype="multipart/form-data" class="action-form">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Git Repository URL</label>
+                        <input type="url" class="form-control" name="gitRepoUrl" value="@Model.Project.GitRepoUrl" required />
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Repository Reference (Branch / Tag)</label>
+                            <input type="text" class="form-control" name="gitReference" value="@Model.Project.GitReference" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Compose Dosya Yolu</label>
+                            <input type="text" class="form-control" name="composeFilePath" value="@Model.Project.ComposeFilePath" />
+                        </div>
+                    </div>
+
+                    <div class="card bg-light border-0 mb-3">
+                        <div class="card-body py-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="editIsPrivateRepo" name="isPrivateRepo" value="true"
+                                @(Model.Project.IsPrivateRepo ? "checked" : "")>
+                                <label class="form-check-label fw-semibold" for="editIsPrivateRepo">Private Repository</label>
+                            </div>
+
+                            <div id="editPrivateCredentialsBox" class="row g-3 mt-1 @(Model.Project.IsPrivateRepo ? "" : "d-none")">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Kullanıcı Adı</label>
+                                    <input type="text" class="form-control form-control-sm" name="gitUsername" value="@Model.Project.GitUsername" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Yeni Access Token (Değiştirmek istemiyorsanız boş bırakın)</label>
+                                    <input type="password" class="form-control form-control-sm" name="gitToken" placeholder="••••••••" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card bg-light border-0 mb-3">
+                        <div class="card-body py-3">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="editWebhookEnabled" name="isWebhookEnabled" value="true"
+                                    @(Model.Project.IsWebhookEnabled ? "checked" : "")>
+                                    <label class="form-check-label fw-semibold" for="editWebhookEnabled">Webhook Tetikleme Aktif</label>
+                                </div>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="regenerateWebhookToken" name="regenerateWebhookToken" value="true">
+                                    <label class="form-check-label small text-muted" for="regenerateWebhookToken">Yeni Webhook URL üret (Eskisi iptal olur)</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="editEnvContent" class="form-label fw-semibold mb-0">Ortam Değişkenleri (.env)</label>
+                            <div>
+                                <label for="editEnvFileInput" class="btn btn-outline-secondary btn-sm mb-0">
+                                    .env Dosyası Yükle
+                                </label>
+                                <input type="file" id="editEnvFileInput" name="envFile" class="d-none" accept=".env,text/plain" />
+                            </div>
+                        </div>
+                        <textarea class="form-control font-monospace small" id="editEnvContent" name="envContent" rows="5">@currentEnvContent</textarea>
+                    </div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="redeployNow" name="redeployNow" value="true" checked>
+                            <label class="form-check-label small fw-semibold" for="redeployNow">
+                                Kaydettikten sonra depoyu çek ve yeniden build al
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm">Ayarları Kaydet</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Canlı Log Ekranı (Mevcut Yapı Korundu) -->
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-dark text-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2">
+            <span class="fw-semibold">Container Logları</span>
+            <select id="serviceFilter" class="form-select form-select-sm bg-secondary text-white border-0" style="width: auto;">
+                <option value="">Tüm Servisler</option>
+                @foreach (var c in Model.Containers)
+                {
+                    <option value="@c.Service">@c.Service</option>
+                }
+            </select>
+        </div>
+
+        <div class="d-flex align-items-center gap-3">
+            <div class="form-check form-switch m-0 small">
+                <input class="form-check-input" type="checkbox" id="autoRefreshLog" checked>
+                <label class="form-check-label" for="autoRefreshLog">Canlı Takip (5 sn)</label>
+            </div>
+            <button type="button" id="refreshLogBtn" class="btn btn-outline-light btn-sm">Yenile</button>
+        </div>
+    </div>
+    <div id="logViewer" class="card-body bg-black text-light font-monospace small"
+         style="min-height: 320px; max-height: 520px; overflow-y: auto; white-space: pre-wrap;">
+        Yükleniyor...
+    </div>
+</div>
+
+<!-- Güncelleme Modalı (Sadece Zip Projeleri İçin) -->
+@if (!Model.Project.IsGitProject)
+{
+    <div class="modal fade" id="updateModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form asp-action="Update" asp-route-id="@Model.Project.Id" method="post" enctype="multipart/form-data" class="action-form">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Uygulamayı Güncelle</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted">
+                            Yeni <code>.zip</code> paketi mevcut dizine çıkarılacak ve <code>docker compose up -d --build</code> komutu ile uygulama yeniden derlenip başlatılacaktır.
+                        </p>
+                        <div class="mb-3">
+                            <label for="updateZipFile" class="form-label fw-semibold">Yeni Uygulama Paketi (.zip)</label>
+                            <input type="file" class="form-control" id="updateZipFile" name="zipFile" accept=".zip" required />
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">İptal</button>
+                        <button type="submit" class="btn btn-primary">Güncelle ve Yeniden Başlat</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        const projectId = @Model.Project.Id;
+        const logViewer = document.getElementById('logViewer');
+        const serviceFilter = document.getElementById('serviceFilter');
+        const autoRefreshCheckbox = document.getElementById('autoRefreshLog');
+
+        async function fetchLogs() {
+            const service = serviceFilter.value;
+            const url = `/Home/Logs?id=${projectId}&service=${encodeURIComponent(service)}&tail=250`;
+
+            try {
+                const response = await fetch(url);
+                if (!response.ok) return;
+
+                const text = await response.text();
+                const isAtBottom = logViewer.scrollHeight - logViewer.scrollTop <= logViewer.clientHeight + 40;
+
+                logViewer.textContent = text;
+
+                if (isAtBottom) {
+                    logViewer.scrollTop = logViewer.scrollHeight;
+                }
+            } catch (err) {
+                console.error('Log alınamadı:', err);
+            }
+        }
+
+        document.getElementById('refreshLogBtn').addEventListener('click', fetchLogs);
+        serviceFilter.addEventListener('change', fetchLogs);
+
+        document.querySelectorAll('.select-service-log').forEach(btn => {
+            btn.addEventListener('click', function () {
+                serviceFilter.value = this.getAttribute('data-service');
+                fetchLogs();
+                logViewer.scrollIntoView({ behavior: 'smooth' });
+            });
+        });
+
+        fetchLogs();
+        setInterval(() => {
+            if (autoRefreshCheckbox.checked) {
+                fetchLogs();
+            }
+        }, 5000);
+
+        document.querySelectorAll('.action-form').forEach(form => {
+            form.addEventListener('submit', function () {
+                const btn = this.querySelector('button[type="submit"]');
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>İşleniyor...';
+                }
+            });
+        });
+
+        // Webhook URL kopyalama
+        const copyBtn = document.getElementById('copyWebhookBtn');
+        if (copyBtn) {
+            copyBtn.addEventListener('click', function () {
+                const input = document.getElementById('webhookUrlInput');
+                navigator.clipboard.writeText(input.value);
+                copyBtn.textContent = 'Kopyalandı!';
+                setTimeout(() => copyBtn.textContent = 'Kopyala', 2000);
+            });
+        }
+
+        // Git ayarlarıPrivate checkbox kontrolü
+        const editPrivateCheckbox = document.getElementById('editIsPrivateRepo');
+        const editPrivateBox = document.getElementById('editPrivateCredentialsBox');
+        if (editPrivateCheckbox && editPrivateBox) {
+            editPrivateCheckbox.addEventListener('change', function () {
+                editPrivateBox.classList.toggle('d-none', !this.checked);
+            });
+        }
+
+        // Detay sayfasında .env dosyası seçildiğinde textarea'ya yükle
+        const editEnvFileInput = document.getElementById('editEnvFileInput');
+        if (editEnvFileInput) {
+            editEnvFileInput.addEventListener('change', function (e) {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = function (evt) {
+                    document.getElementById('editEnvContent').value = evt.target.result;
+                };
+                reader.readAsText(file);
+            });
+        }
+    </script>
+}

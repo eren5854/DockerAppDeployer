@@ -1,0 +1,80 @@
+﻿@model IEnumerable<DockerAppDeployer.Models.ProjectListItemViewModel>
+@{
+    ViewData["Title"] = "Uygulamalar";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0">Canlıdaki Uygulamalar</h3>
+    <a asp-action="Create" class="btn btn-primary">+ Yeni Uygulama Ekle</a>
+</div>
+
+@if (!Model.Any())
+{
+    <div class="card border-0 shadow-sm">
+        <div class="card-body text-center py-5">
+            <h5 class="text-muted">Henüz yüklenmiş bir uygulama yok</h5>
+            <p class="text-muted small mb-3">Docker Compose içeren bir .zip paketi yükleyerek ilk uygulamanızı canlıya alabilirsiniz.</p>
+            <a asp-action="Create" class="btn btn-outline-primary">İlk Uygulamayı Yükle</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Uygulama Adı</th>
+                        <th>Proje Kodu</th>
+                        <th>Servisler</th>
+                        <th>Son Güncelleme</th>
+                        <th>Durum</th>
+                        <th class="text-end">İşlem</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        var badgeClass = item.SummaryState switch
+                        {
+                            "Çalışıyor" => "bg-success",
+                            "Kısmi Çalışıyor" => "bg-warning text-dark",
+                            "Hata" => "bg-danger",
+                            _ => "bg-secondary"
+                        };
+
+                        <tr>
+                            <td class="fw-semibold">
+                                @item.Project.Name
+                                @if (item.Project.IsGitProject)
+                                {
+                                    <span class="badge bg-info text-dark ms-1">Git</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-secondary border ms-1">Zip</span>
+                                }
+                            </td>
+                            <td><code>deployer_@item.Project.ProjectSlug</code></td>
+                            <td>
+                                <span class="badge bg-light text-dark border">
+                                    @item.RunningContainers / @item.TotalContainers aktif
+                                </span>
+                            </td>
+                            <td class="text-muted small">@item.Project.UpdatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>
+                                <span class="badge @badgeClass">@item.SummaryState</span>
+                            </td>
+                            <td class="text-end">
+                                <a asp-action="Details" asp-route-id="@item.Project.Id" class="btn btn-sm btn-outline-dark">
+                                    Detay / Yönet
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
